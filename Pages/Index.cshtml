@@ -1,0 +1,212 @@
+﻿@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Chess Titans Saved Game Converter";
+}
+
+@Html.AntiForgeryToken()
+
+<div class="container">
+    <h1>Chess Titans Saved Game Converter</h1>
+
+    <form method="post" enctype="multipart/form-data" id="uploadForm">
+        <div class="form-group">
+            <label asp-for="UploadedFile" style="margin-top: 10px; color: #0a168e;">Select Chess Titans save file:</label>
+            <div class="mt-2">
+                <input asp-for="UploadedFile" class="form-control-file" id="fileInput" />
+            </div>
+        </div>
+        <div id="loadingIndicator" class="d-none">
+            <div class="spinner-border text-primary" role="status">
+                <span class="sr-only">Loading...</span>
+            </div>
+            <span>Processing file...</span>
+        </div>
+    </form>
+
+    @if (!string.IsNullOrEmpty(Model.UploadStatus))
+    {
+        <div class="alert alert-info mt-3">@Model.UploadStatus</div>
+    }
+
+    @if (!string.IsNullOrEmpty(Model.PGNText))
+    {
+        <div id="board" style="width: 400px"></div>
+        <div class="mt-2">
+        </div>
+        <div class="mt-2">
+            <label for="boardThemeSelect">Board Theme:</label>
+            <select id="boardThemeSelect" class="form-control">
+                <option value="original">Original</option>
+                <option value="green">Light Cream / Dark Green</option>
+                <option value="blue">Light Blue / Dark Blue</option>
+            </select>
+        </div>
+        <div class="mt-2">
+            <button id="startBtn" class="btn btn-secondary">⏪ Start</button>
+            <button id="prevBtn" class="btn btn-secondary">◀️ Previous</button>
+            <button id="nextBtn" class="btn btn-secondary">▶️ Next</button>
+            <button id="endBtn" class="btn btn-secondary">⏩ End</button>
+        </div>
+        <div class="form-group mt-3">
+            <label>PGN Output:</label>
+            <textarea class="form-control" rows="20" id="pgnOutput">@Model.PGNText</textarea>
+            <button id="downloadBtn" class="btn btn-success mt-2">Download PGN File</button>
+            <button id="reloadBtn" class="btn btn-warning mt-2">🔄 Reload PGN</button>
+        </div>
+    }
+</div>
+
+@section Scripts {
+    <link rel="stylesheet" href="~/css/chessboard-1.0.0.css"/>
+    <link rel="stylesheet" href="~/css/board-themes.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.js"
+            integrity="sha512-TGU/O51undmqzEuGui6G+td333I3Wufy17Foi8O5TUc4z9rSJg+IpGmRCnLl5s0MUycrdj7vpD6YMsbRppVVzw=="
+            crossorigin="anonymous"
+            referrerpolicy="no-referrer"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.2/chess.js"></script>
+    <script>
+        document.getElementById('fileInput').addEventListener('change', function() {
+            if (this.files.length > 0) {
+                document.getElementById('loadingIndicator').classList.remove('d-none');
+                document.getElementById('uploadForm').submit();
+            }
+        });
+
+        document.getElementById('downloadBtn')?.addEventListener('click', function() {
+            const pgnText = document.getElementById('pgnOutput').value;
+            const blob = new Blob([pgnText], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'chess_game.pgn';
+            document.body.appendChild(a);
+            a.click();
+
+            // Cleanup
+            setTimeout(() => {
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+            }, 100);
+        });
+
+        const pgnTextarea = document.getElementById('pgnOutput');
+        const boardContainer = document.getElementById('board');
+        let board;
+        let game;
+        let history;
+
+        function initializeBoardAndGame() {
+            const config = {
+                draggable: false,
+                position: 'start',
+                showNotation: false
+            };
+
+            board = Chessboard('board', config);
+            game = new Chess();
+
+            // Load the entire game from the PGN text
+            game.load_pgn(pgnTextarea.value);
+
+            // Get a list of all moves in the game
+            history = game.history();
+
+            // Reset the game to the initial position
+            game.reset();
+            updateBoard();
+        }
+
+        // Function to update the board based on the current game state
+        function updateBoard() {
+            board.position(game.fen());
+        }
+
+        // Function to go to the next move
+        function nextMove() {
+            if (game.history().length < history.length) {
+                game.move(history[game.history().length]);
+                updateBoard();
+            }
+        }
+
+        // Function to go to the previous move
+        function previousMove() {
+            if (game.history().length > 0) {
+                game.undo();
+                updateBoard();
+            }
+        }
+
+        // Function to go to the start of the game
+        function startOfGame() {
+            game.reset();
+            updateBoard();
+        }
+
+        // Function to go to the end of the game
+        function endOfGame() {
+            startOfGame();
+            for (let move of history) {
+                game.move(move);
+            }
+            updateBoard();
+        }
+
+        if (pgnTextarea && boardContainer) {
+            initializeBoardAndGame();
+
+            // Add event listeners to the buttons
+            document.getElementById('startBtn')?.addEventListener('click', startOfGame);
+            document.getElementById('prevBtn')?.addEventListener('click', previousMove);
+            document.getElementById('nextBtn')?.addEventListener('click', nextMove);
+            document.getElementById('endBtn')?.addEventListener('click', endOfGame);
+            document.getElementById('reloadBtn')?.addEventListener('click', initializeBoardAndGame);
+
+            // Function to change the board theme
+            function changeBoardTheme(theme) {
+                const lightSquares = document.querySelectorAll('.white-1e1d7');
+                const darkSquares = document.querySelectorAll('.black-3c85d');
+                
+                // Clear any existing theme classes
+                lightSquares.forEach(square => {
+                    square.classList.remove('original-light', 'green-light', 'blue-light');
+                });
+                darkSquares.forEach(square => {
+                    square.classList.remove('original-dark', 'green-dark', 'blue-dark');
+                });
+                
+                // Add the new theme classes
+                lightSquares.forEach(square => {
+                    square.classList.add(`${theme}-light`);
+                });
+                darkSquares.forEach(square => {
+                    square.classList.add(`${theme}-dark`);
+                });
+            }
+
+            // Get the select element and add a change event listener
+            const themeSelect = document.getElementById('boardThemeSelect');
+            const savedTheme = localStorage.getItem('boardTheme');
+            if (savedTheme) {
+                // Set the dropdown to the saved value and apply the theme
+                themeSelect.value = savedTheme;
+                changeBoardTheme(savedTheme);
+            } else {
+                // If no theme is saved, apply the default theme
+                changeBoardTheme(themeSelect.value);
+            }
+
+            // Add a change event listener to save the preference
+            themeSelect?.addEventListener('change', function() {
+                const selectedTheme = this.value;
+                changeBoardTheme(selectedTheme);
+                localStorage.setItem('boardTheme', selectedTheme); // Save to local storage
+            });
+            
+            // Set the initial theme on load
+            changeBoardTheme(themeSelect.value);
+        }
+    </script>
+}
